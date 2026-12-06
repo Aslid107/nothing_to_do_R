@@ -1,0 +1,813 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>+1</title>
+
+  <!-- 모바일 웹앱 / 홈 화면 추가 메타 태그 -->
+  <meta name="theme-color" content="#ffffff" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="+1" />
+  <meta name="mobile-web-app-capable" content="yes" />
+
+  <!-- PC 브라우저 즉시 렌더링용 정적 인라인 SVG 파비콘 (흰색 둥근 배경 +1) -->
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='2' y='2' width='60' height='60' rx='18' fill='%23ffffff' stroke='%23e8e8e8' stroke-width='2'/%3E%3Ctext x='50%25' y='52%25' dominant-baseline='central' text-anchor='middle' font-family='Pretendard,-apple-system,BlinkMacSystemFont,system-ui,sans-serif' font-size='28' font-weight='600' fill='%231c1c1c' letter-spacing='-1'%3E%2B1%3C/text%3E%3C/svg%3E"
+  />
+
+  <!-- 동적 PNG 아이콘 및 웹 앱 매니페스트 슬롯 (JS에서 캔버스로 생성 후 주입) -->
+  <link id="apple-touch-icon" rel="apple-touch-icon" sizes="180x180" href="" />
+  <link id="dynamic-manifest" rel="manifest" href="" />
+
+  <!-- Tailwind CSS (CDN) -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Pretendard 웹폰트 (가볍고 정갈한 한글/숫자 타이포그래피) -->
+  <link
+    rel="stylesheet"
+    as="style"
+    crossorigin
+    href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css"
+  />
+
+  <style>
+    :root {
+      --bg-pure: #ffffff;
+      --text-primary: #1c1c1c;
+      --text-button: #222222;
+      --btn-bg: #fafafa;
+      --btn-hover: #f4f4f4;
+      --btn-shadow: 0 4px 20px rgba(0, 0, 0, 0.045), 0 1px 3px rgba(0, 0, 0, 0.03);
+      --btn-shadow-active: 0 2px 8px rgba(0, 0, 0, 0.035), 0 1px 2px rgba(0, 0, 0, 0.02);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background-color: var(--bg-pure);
+      color: var(--text-primary);
+      font-family: "Pretendard", "Apple SD Gothic Neo", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+      overflow: hidden;
+      overscroll-behavior: none;
+    }
+
+    /* 숫자 표시 영역 */
+    .count-display {
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.03em;
+      color: var(--text-primary);
+      user-select: none;
+      transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
+      will-change: transform;
+    }
+
+    .count-display.bump {
+      transform: scale(1.045);
+    }
+
+    /* +1 메인 버튼 */
+    .plus-button {
+      width: 104px;
+      height: 104px;
+      border-radius: 32px;
+      background-color: var(--btn-bg);
+      color: var(--text-button);
+      border: 1px solid rgba(0, 0, 0, 0.035);
+      box-shadow: var(--btn-shadow);
+      cursor: pointer;
+      user-select: none;
+      touch-action: manipulation;
+      outline: none;
+      transition:
+        transform 110ms cubic-bezier(0.22, 1, 0.36, 1),
+        background-color 150ms ease,
+        box-shadow 150ms ease;
+    }
+
+    .plus-button:hover {
+      background-color: var(--btn-hover);
+    }
+
+    .plus-button:active,
+    .plus-button.is-pressed {
+      transform: scale(0.95);
+      background-color: #f1f1f1;
+      box-shadow: var(--btn-shadow-active);
+    }
+
+    .plus-button:focus-visible {
+      box-shadow: var(--btn-shadow), 0 0 0 3px rgba(28, 28, 28, 0.08);
+    }
+
+    /* 우측 상단 극도로 은은한 설정 아이콘 버튼 */
+    .settings-trigger {
+      opacity: 0.16;
+      transition: opacity 200ms ease, transform 200ms ease;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+
+    .settings-trigger:hover,
+    .settings-trigger:focus-visible {
+      opacity: 0.55;
+      outline: none;
+    }
+
+    /* 모달 애니메이션 */
+    .modal-backdrop {
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 180ms ease;
+    }
+
+    .modal-backdrop.open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .modal-card {
+      transform: translateY(8px) scale(0.985);
+      transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .modal-backdrop.open .modal-card {
+      transform: translateY(0) scale(1);
+    }
+  </style>
+</head>
+<body class="bg-white flex items-center justify-center min-h-screen w-full relative">
+
+  <!-- 우측 상단 설정 아이콘 (텍스트 없음, 극도로 은은한 시인성) -->
+  <button
+    id="settingsBtn"
+    type="button"
+    aria-label="설정"
+    class="settings-trigger fixed top-5 right-5 p-3 rounded-full bg-transparent border-0 text-[#1C1C1C]"
+  >
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="3"></circle>
+      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+    </svg>
+  </button>
+
+  <!-- 메인 화면: 오직 숫자와 +1 버튼 두 요소만 중앙 배치 -->
+  <main class="flex flex-col items-center justify-center gap-12 px-6 w-full">
+    <div
+      id="countDisplay"
+      class="count-display text-6xl sm:text-7xl md:text-8xl font-light tracking-tight leading-none"
+      aria-live="polite"
+    >0</div>
+
+    <button
+      id="plusBtn"
+      type="button"
+      class="plus-button flex items-center justify-center text-2xl font-medium tracking-tight"
+      aria-label="1 증가"
+    >+1</button>
+  </main>
+
+  <!-- Google Apps Script 연동 설정 모달 -->
+  <div
+    id="settingsModal"
+    class="modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/15 backdrop-blur-[2px] p-5"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="modalTitle"
+  >
+    <div class="modal-card w-full max-w-md bg-white rounded-3xl p-6 sm:p-7 shadow-[0_20px_50px_rgba(0,0,0,0.08)] border border-neutral-100">
+      <div class="flex items-center justify-between mb-5">
+        <h2 id="modalTitle" class="text-base font-medium text-[#1C1C1C]">실시간 연동 설정</h2>
+        <span
+          id="syncStatusBadge"
+          class="text-xs px-2.5 py-1 rounded-full bg-neutral-100 text-neutral-500 font-medium"
+        >로컬 모드</span>
+      </div>
+
+      <div class="space-y-4">
+        <div>
+          <label for="gasUrlInput" class="block text-xs text-neutral-500 mb-2">
+            Google Apps Script 웹 앱 URL
+          </label>
+          <input
+            id="gasUrlInput"
+            type="url"
+            placeholder="https://script.google.com/macros/s/.../exec"
+            autocomplete="off"
+            spellcheck="false"
+            class="w-full px-3.5 py-3 text-sm text-[#1C1C1C] bg-neutral-50 border border-neutral-200 rounded-2xl focus:outline-none focus:border-neutral-400 transition-colors"
+          />
+        </div>
+
+        <!-- 앱스 스크립트 코드 복사 버튼 및 피드백 -->
+        <div class="pt-1">
+          <button
+            id="copyGasCodeBtn"
+            type="button"
+            class="w-full py-2.5 px-4 text-xs font-medium text-neutral-700 bg-neutral-50 hover:bg-neutral-100 border border-neutral-200/80 rounded-2xl transition-colors cursor-pointer"
+          >앱스 스크립트 코드 복사 (Code.gs)</button>
+          <p id="copyFeedback" class="text-[11px] text-neutral-400 text-center mt-2 min-h-[16px]"></p>
+        </div>
+
+        <!-- 하단 액션 버튼 -->
+        <div class="flex items-center justify-between gap-2 pt-2">
+          <button
+            id="disconnectBtn"
+            type="button"
+            class="px-3.5 py-2.5 text-xs font-medium text-neutral-400 hover:text-neutral-700 rounded-2xl transition-colors cursor-pointer"
+          >연동 해제</button>
+
+          <div class="flex items-center gap-2">
+            <button
+              id="closeModalBtn"
+              type="button"
+              class="px-4 py-2.5 text-xs font-medium text-neutral-500 hover:bg-neutral-100 rounded-2xl transition-colors cursor-pointer"
+            >닫기</button>
+            <button
+              id="saveSettingsBtn"
+              type="button"
+              class="px-5 py-2.5 text-xs font-medium text-white bg-[#1C1C1C] hover:bg-neutral-800 rounded-2xl transition-colors cursor-pointer"
+            >저장</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * =========================================================================
+     * [배포 설정]
+     * GitHub Pages 등에 호스팅할 때 아래 DEFAULT_GAS_URL에
+     * 배포된 Google Apps Script 웹 앱 URL을 붙여넣으면
+     * 모든 방문자가 별도 설정 없이 자동으로 실시간 카운터에 연결됩니다.
+     * =========================================================================
+     */
+    const DEFAULT_GAS_URL = "";
+
+    // 로컬 스토리지 키
+    const STORAGE_KEY_COUNT = "minimal_plus1_local_count";
+    const STORAGE_KEY_URL = "minimal_plus1_gas_url";
+
+    // 복사 가능한 Google Apps Script 백엔드 코드 (Code.gs)
+    const GAS_BACKEND_CODE = `// Google Apps Script (Code.gs)
+// 배포 방법: [배포] > [새 배포] > 유형: [웹 앱]
+// 실행 주체: [나], 액세스 권한: [모든 사용자]
+
+const COUNT_KEY = "GLOBAL_PLUS1_COUNT";
+
+function createJsonResponse(data) {
+  return ContentService
+    .createTextOutput(JSON.stringify(data))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+function getCurrentCount() {
+  const props = PropertiesService.getScriptProperties();
+  const raw = props.getProperty(COUNT_KEY);
+  const parsed = parseInt(raw, 10);
+  return isNaN(parsed) ? 0 : parsed;
+}
+
+function doGet(e) {
+  try {
+    const count = getCurrentCount();
+    return createJsonResponse({ count: count });
+  } catch (err) {
+    return createJsonResponse({ error: String(err) });
+  }
+}
+
+function doPost(e) {
+  const lock = LockService.getScriptLock();
+  try {
+    lock.waitLock(10000);
+    const props = PropertiesService.getScriptProperties();
+    let delta = 1;
+
+    if (e && e.postData && e.postData.contents) {
+      const payload = JSON.parse(e.postData.contents);
+      if (payload && payload.action === "inc") {
+        const parsedDelta = parseInt(payload.delta, 10);
+        if (!isNaN(parsedDelta) && parsedDelta > 0 && parsedDelta <= 1000) {
+          delta = parsedDelta;
+        }
+      }
+    }
+
+    const current = getCurrentCount();
+    const next = current + delta;
+    props.setProperty(COUNT_KEY, String(next));
+
+    return createJsonResponse({ count: next });
+  } catch (err) {
+    return createJsonResponse({ error: String(err) });
+  } finally {
+    lock.releaseLock();
+  }
+}`;
+
+    // DOM 요소 참조
+    const countDisplay = document.getElementById("countDisplay");
+    const plusBtn = document.getElementById("plusBtn");
+    const settingsBtn = document.getElementById("settingsBtn");
+    const settingsModal = document.getElementById("settingsModal");
+    const gasUrlInput = document.getElementById("gasUrlInput");
+    const syncStatusBadge = document.getElementById("syncStatusBadge");
+    const copyGasCodeBtn = document.getElementById("copyGasCodeBtn");
+    const copyFeedback = document.getElementById("copyFeedback");
+    const disconnectBtn = document.getElementById("disconnectBtn");
+    const closeModalBtn = document.getElementById("closeModalBtn");
+    const saveSettingsBtn = document.getElementById("saveSettingsBtn");
+
+    // 상태 변수
+    let serverCount = 0;      // 서버(또는 로컬) 기준 확정 숫자
+    let pendingDelta = 0;     // 아직 서버로 전송 대기 중인 클릭 수
+    let inFlightDelta = 0;    // 현재 서버로 전송 중인 클릭 수
+    let debounceTimer = null;
+    let pollTimer = null;
+    let bumpTimer = null;
+    let feedbackTimer = null;
+    let syncState = "local";  // "local" | "checking" | "connected" | "error"
+
+    /**
+     * 현재 활성화된 Google Apps Script URL 반환
+     * (사용자가 모달에서 저장한 URL이 있으면 우선 사용, 없으면 DEFAULT_GAS_URL 사용)
+     */
+    function getActiveGasUrl() {
+      try {
+        const saved = localStorage.getItem(STORAGE_KEY_URL);
+        if (saved && saved.trim()) {
+          return saved.trim();
+        }
+      } catch (_) {
+        // localStorage 접근 불가 환경 무시
+      }
+      return DEFAULT_GAS_URL.trim();
+    }
+
+    /**
+     * 로컬 카운트 읽기/쓰기
+     */
+    function readLocalCount() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY_COUNT);
+        const n = parseInt(raw, 10);
+        return Number.isFinite(n) && n >= 0 ? n : 0;
+      } catch (_) {
+        return 0;
+      }
+    }
+
+    function writeLocalCount(val) {
+      try {
+        localStorage.setItem(STORAGE_KEY_COUNT, String(val));
+      } catch (_) {
+        // 무시
+      }
+    }
+
+    /**
+     * 화면에 표시할 최신 숫자 계산 및 렌더링
+     */
+    function renderCount(animate = false) {
+      const total = serverCount + inFlightDelta + pendingDelta;
+      countDisplay.textContent = total.toLocaleString("ko-KR");
+
+      if (animate) {
+        countDisplay.classList.remove("bump");
+        // 리플로우 강제 실행으로 연속 클릭 시에도 애니메이션 재시작
+        void countDisplay.offsetWidth;
+        countDisplay.classList.add("bump");
+        clearTimeout(bumpTimer);
+        bumpTimer = setTimeout(() => {
+          countDisplay.classList.remove("bump");
+        }, 140);
+      }
+    }
+
+    /**
+     * 모달 내부 연동 상태 배지 업데이트
+     */
+    function setSyncState(state) {
+      syncState = state;
+      if (state === "local") {
+        syncStatusBadge.textContent = "로컬 모드";
+        syncStatusBadge.className = "text-xs px-2.5 py-1 rounded-full bg-neutral-100 text-neutral-500 font-medium";
+      } else if (state === "checking") {
+        syncStatusBadge.textContent = "연결 확인 중...";
+        syncStatusBadge.className = "text-xs px-2.5 py-1 rounded-full bg-neutral-100 text-neutral-600 font-medium";
+      } else if (state === "connected") {
+        syncStatusBadge.textContent = "연동됨";
+        syncStatusBadge.className = "text-xs px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 font-medium";
+      } else if (state === "error") {
+        syncStatusBadge.textContent = "연결 오류";
+        syncStatusBadge.className = "text-xs px-2.5 py-1 rounded-full bg-rose-50 text-rose-600 font-medium";
+      }
+    }
+
+    /**
+     * 서버에서 최신 카운트 가져오기 (GET)
+     */
+    async function fetchServerCount() {
+      const url = getActiveGasUrl();
+      if (!url) {
+        setSyncState("local");
+        serverCount = readLocalCount();
+        renderCount(false);
+        return;
+      }
+
+      // 전송 중인 요청이 있으면 충돌 방지를 위해 이번 폴링은 건너뜀
+      if (inFlightDelta > 0) return;
+
+      try {
+        const sep = url.includes("?") ? "&" : "?";
+        const res = await fetch(`${url}${sep}action=get&t=${Date.now()}`, {
+          method: "GET",
+          cache: "no-store",
+          redirect: "follow"
+        });
+
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+
+        if (typeof data.count === "number" && Number.isFinite(data.count)) {
+          serverCount = data.count;
+          setSyncState("connected");
+          renderCount(false);
+        } else {
+          throw new Error("Invalid count response");
+        }
+      } catch (_) {
+        setSyncState("error");
+      }
+    }
+
+    /**
+     * 대기 중인 증가분(pendingDelta)을 서버로 배치 전송 (POST)
+     * CORS Preflight 방지를 위해 Content-Type: text/plain;charset=utf-8 사용
+     */
+    async function flushPendingClicks() {
+      clearTimeout(debounceTimer);
+      debounceTimer = null;
+
+      const url = getActiveGasUrl();
+      if (!url || pendingDelta <= 0 || inFlightDelta > 0) return;
+
+      const batch = pendingDelta;
+      pendingDelta = 0;
+      inFlightDelta = batch;
+
+      try {
+        const res = await fetch(url, {
+          method: "POST",
+          headers: {
+            "Content-Type": "text/plain;charset=utf-8"
+          },
+          body: JSON.stringify({ action: "inc", delta: batch }),
+          redirect: "follow"
+        });
+
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+
+        if (typeof data.count === "number" && Number.isFinite(data.count)) {
+          serverCount = data.count;
+          inFlightDelta = 0;
+          setSyncState("connected");
+          renderCount(false);
+        } else {
+          throw new Error("Invalid POST response");
+        }
+      } catch (_) {
+        // 실패 시 클릭 손실 방지를 위해 pendingDelta로 안전하게 복구 후 재시도
+        pendingDelta += inFlightDelta;
+        inFlightDelta = 0;
+        setSyncState("error");
+        renderCount(false);
+
+        debounceTimer = setTimeout(flushPendingClicks, 2000);
+        return;
+      }
+
+      // 전송 도중 추가 클릭이 쌓였다면 이어서 전송
+      if (pendingDelta > 0) {
+        debounceTimer = setTimeout(flushPendingClicks, 300);
+      }
+    }
+
+    /**
+     * +1 증가 처리 (낙관적 UI 즉시 반영)
+     */
+    function handleIncrement() {
+      const url = getActiveGasUrl();
+
+      if (!url) {
+        serverCount += 1;
+        writeLocalCount(serverCount);
+        renderCount(true);
+        return;
+      }
+
+      pendingDelta += 1;
+      renderCount(true);
+
+      // 25회 이상 쌓이면 즉시 전송, 아니면 300ms 디바운스 후 전송
+      if (pendingDelta >= 25 && inFlightDelta === 0) {
+        flushPendingClicks();
+      } else {
+        clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(flushPendingClicks, 300);
+      }
+    }
+
+    /**
+     * 3초 간격 실시간 폴링 시작/중지
+     */
+    function startPolling() {
+      stopPolling();
+      const url = getActiveGasUrl();
+      if (!url) return;
+
+      pollTimer = setInterval(() => {
+        if (document.visibilityState === "visible" && inFlightDelta === 0 && pendingDelta === 0) {
+          fetchServerCount();
+        }
+      }, 3000);
+    }
+
+    function stopPolling() {
+      if (pollTimer) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+      }
+    }
+
+    /**
+     * 모달 열기/닫기
+     */
+    function openModal() {
+      gasUrlInput.value = getActiveGasUrl();
+      copyFeedback.textContent = "";
+      settingsModal.classList.add("open");
+      setTimeout(() => gasUrlInput.focus(), 60);
+    }
+
+    function closeModal() {
+      settingsModal.classList.remove("open");
+    }
+
+    function isModalOpen() {
+      return settingsModal.classList.contains("open");
+    }
+
+    /**
+     * 모달 내 복사 피드백 표시
+     */
+    function showCopyFeedback(msg) {
+      copyFeedback.textContent = msg;
+      clearTimeout(feedbackTimer);
+      feedbackTimer = setTimeout(() => {
+        copyFeedback.textContent = "";
+      }, 2400);
+    }
+
+    /**
+     * 클립보드 복사 (iframe 환경 호환 document.execCommand 우선 사용)
+     */
+    function copyGasCodeToClipboard() {
+      try {
+        const textarea = document.createElement("textarea");
+        textarea.value = GAS_BACKEND_CODE;
+        textarea.style.position = "fixed";
+        textarea.style.top = "-9999px";
+        textarea.style.left = "-9999px";
+        document.body.appendChild(textarea);
+        textarea.select();
+        textarea.setSelectionRange(0, textarea.value.length);
+        const ok = document.execCommand("copy");
+        document.body.removeChild(textarea);
+
+        if (ok) {
+          showCopyFeedback("Code.gs 코드가 복사되었습니다.");
+        } else {
+          showCopyFeedback("복사에 실패했습니다. 다시 시도해 주세요.");
+        }
+      } catch (_) {
+        showCopyFeedback("복사에 실패했습니다.");
+      }
+    }
+
+    /**
+     * 오프스크린 캔버스로 모바일 홈 화면 아이콘(180x180 PNG) 및
+     * Web App Manifest(512x512 PNG) 동적 생성
+     */
+    function generateDynamicIcons() {
+      try {
+        function renderIconDataUrl(size) {
+          const canvas = document.createElement("canvas");
+          canvas.width = size;
+          canvas.height = size;
+          const ctx = canvas.getContext("2d");
+          if (!ctx) return "";
+
+          // 순백색 배경
+          ctx.fillStyle = "#FFFFFF";
+          ctx.fillRect(0, 0, size, size);
+
+          // 둥근 모서리 미세 테두리
+          const pad = Math.round(size * 0.04);
+          const radius = Math.round(size * 0.24);
+          const w = size - pad * 2;
+          const h = size - pad * 2;
+
+          ctx.beginPath();
+          ctx.moveTo(pad + radius, pad);
+          ctx.arcTo(pad + w, pad, pad + w, pad + h, radius);
+          ctx.arcTo(pad + w, pad + h, pad, pad + h, radius);
+          ctx.arcTo(pad, pad + h, pad, pad, radius);
+          ctx.arcTo(pad, pad, pad + w, pad, radius);
+          ctx.closePath();
+
+          ctx.fillStyle = "#FFFFFF";
+          ctx.fill();
+          ctx.lineWidth = Math.max(2, Math.round(size * 0.015));
+          ctx.strokeStyle = "#EDEDED";
+          ctx.stroke();
+
+          // 중앙 +1 텍스트
+          ctx.fillStyle = "#1C1C1C";
+          ctx.font = `600 ${Math.round(size * 0.42)}px Pretendard, -apple-system, BlinkMacSystemFont, system-ui, sans-serif`;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText("+1", size / 2, size / 2 + size * 0.02);
+
+          return canvas.toDataURL("image/png");
+        }
+
+        // iOS Apple Touch Icon (180x180)
+        const appleIconUrl = renderIconDataUrl(180);
+        const appleLink = document.getElementById("apple-touch-icon");
+        if (appleLink && appleIconUrl) {
+          appleLink.href = appleIconUrl;
+        }
+
+        // Android / PWA 동적 Web App Manifest (512x512)
+        const manifestIconUrl = renderIconDataUrl(512);
+        if (manifestIconUrl) {
+          const manifest = {
+            name: "+1",
+            short_name: "+1",
+            start_url: ".",
+            display: "standalone",
+            background_color: "#ffffff",
+            theme_color: "#ffffff",
+            icons: [
+              {
+                src: manifestIconUrl,
+                sizes: "512x512",
+                type: "image/png",
+                purpose: "any maskable"
+              }
+            ]
+          };
+          const blob = new Blob([JSON.stringify(manifest)], { type: "application/manifest+json" });
+          const manifestUrl = URL.createObjectURL(blob);
+          const manifestLink = document.getElementById("dynamic-manifest");
+          if (manifestLink) {
+            manifestLink.href = manifestUrl;
+          }
+        }
+      } catch (_) {
+        // 캔버스 미지원 환경에서는 정적 SVG 파비콘으로 동작
+      }
+    }
+
+    // =========================================================================
+    // 이벤트 리스너 등록
+    // =========================================================================
+
+    plusBtn.addEventListener("click", handleIncrement);
+
+    // 키보드 접근성: 모달이 닫혀 있을 때 Space / Enter로 +1
+    document.addEventListener("keydown", (e) => {
+      if (isModalOpen()) {
+        if (e.key === "Escape") {
+          closeModal();
+        }
+        return;
+      }
+
+      if (e.code === "Space" || e.key === "Enter") {
+        // 설정 버튼에 포커스가 있을 때는 기본 동작 유지
+        if (document.activeElement === settingsBtn) return;
+        e.preventDefault();
+        plusBtn.classList.add("is-pressed");
+        handleIncrement();
+        setTimeout(() => plusBtn.classList.remove("is-pressed"), 110);
+      }
+    });
+
+    // 설정 모달 열기/닫기
+    settingsBtn.addEventListener("click", openModal);
+    closeModalBtn.addEventListener("click", closeModal);
+    settingsModal.addEventListener("click", (e) => {
+      if (e.target === settingsModal) closeModal();
+    });
+
+    // 앱스 스크립트 코드 복사
+    copyGasCodeBtn.addEventListener("click", copyGasCodeToClipboard);
+
+    // URL 저장 및 연결 테스트
+    saveSettingsBtn.addEventListener("click", async () => {
+      const trimmed = gasUrlInput.value.trim();
+      try {
+        if (trimmed) {
+          localStorage.setItem(STORAGE_KEY_URL, trimmed);
+        } else {
+          localStorage.removeItem(STORAGE_KEY_URL);
+        }
+      } catch (_) {
+        // 무시
+      }
+
+      pendingDelta = 0;
+      inFlightDelta = 0;
+      clearTimeout(debounceTimer);
+
+      if (getActiveGasUrl()) {
+        setSyncState("checking");
+        await fetchServerCount();
+        startPolling();
+      } else {
+        stopPolling();
+        setSyncState("local");
+        serverCount = readLocalCount();
+        renderCount(false);
+      }
+    });
+
+    // 연동 해제 (로컬 모드로 복귀)
+    disconnectBtn.addEventListener("click", () => {
+      try {
+        localStorage.removeItem(STORAGE_KEY_URL);
+      } catch (_) {
+        // 무시
+      }
+      gasUrlInput.value = "";
+      pendingDelta = 0;
+      inFlightDelta = 0;
+      clearTimeout(debounceTimer);
+      stopPolling();
+
+      if (DEFAULT_GAS_URL.trim()) {
+        setSyncState("checking");
+        fetchServerCount();
+        startPolling();
+      } else {
+        setSyncState("local");
+        serverCount = readLocalCount();
+        renderCount(false);
+      }
+    });
+
+    // 탭 활성화 시 최신 값 동기화
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible" && getActiveGasUrl() && inFlightDelta === 0 && pendingDelta === 0) {
+        fetchServerCount();
+      }
+    });
+
+    // =========================================================================
+    // 초기화
+    // =========================================================================
+    async function init() {
+      generateDynamicIcons();
+
+      if (getActiveGasUrl()) {
+        setSyncState("checking");
+        await fetchServerCount();
+        startPolling();
+      } else {
+        setSyncState("local");
+        serverCount = readLocalCount();
+        renderCount(false);
+      }
+    }
+
+    window.addEventListener("load", init);
+  </script>
+</body>
+</html>
